@@ -97,10 +97,84 @@ Use the output to find locators, then rewrite it into Page Objects. Recorded cod
 - **Independent tests:** every test can run alone and in any order.
 - **Naming:** `Feature_Condition_ExpectedResult`, e.g. `Login_WithLockedOutUser_ShowsError`.
 
+## Playwright notes
+
+Key behaviours this suite relies on, and practices it follows.
+
+### Test isolation
+
+`PageTest` gives every test a fresh browser context, with no shared cookies or storage. Tests stay independent and can run in parallel (`[Parallelizable(ParallelScope.Self)]`).
+
+### Strict locators
+
+If a locator matches more than one element, actions such as `ClickAsync` throw instead of guessing. Narrow locators with `Filter` and chaining:
+
+```csharp
+Page.Locator("[data-test='inventory-item']")
+    .Filter(new() { HasText = "Backpack" })
+    .GetByRole(AriaRole.Button);
+```
+
+### Reusing login
+
+Logging in through the UI in every test is slow. Log in once, save the session with `Context.StorageStateAsync(...)`, and load it into new contexts. Keep the UI login only in the tests that check login itself.
+
+### Network mocking
+
+Stub API responses to test how the UI handles errors, without touching the backend:
+
+```csharp
+await Page.RouteAsync("**/api/products", r => r.FulfillAsync(new() { Status = 500 }));
+```
+
+Use `Page.WaitForResponseAsync(...)` to wait for a specific API call to finish.
+
+### API testing
+
+`Playwright.APIRequest.NewContextAsync()` provides an HTTP client for API tests, and for creating test data quickly before a UI test.
+
+### Tracing for debugging
+
+A trace records every action, DOM snapshots, network calls and console logs. Start it with `Context.Tracing.StartAsync(...)` and save it when a test fails. To open a saved trace:
+
+```bash
+pwsh SauceDemo.Tests/bin/Debug/net10.0/playwright.ps1 show-trace trace.zip
+```
+
+### Configuration with `.runsettings`
+
+Browser, headless mode, timeouts and launch options belong in a `.runsettings` file, not in code. Cross-browser runs:
+
+```bash
+BROWSER=firefox dotnet test
+BROWSER=webkit dotnet test
+```
+
+### Visual testing
+
+Screenshot comparison (`ToHaveScreenshot`) exists only in Playwright's TypeScript runner. In .NET it needs a separate library or service.
+
+### Avoiding flaky tests
+
+Most flakiness comes from four causes:
+
+1. Fixed waits (`Thread.Sleep`, `WaitForTimeoutAsync`)
+2. Shared or leftover test data
+3. Tests that depend on each other's order or state
+4. Assertions that don't wait (use `Expect(...)`, not `IsVisibleAsync()` with `Assert.That`)
+
+### Test pyramid
+
+UI tests are the slowest and most fragile layer. Most coverage belongs in unit and API tests, with UI tests reserved for the critical user journeys.
+
 ## Roadmap
 
 - [x] Project setup and smoke test
 - [ ] Page Objects (`LoginPage`, `InventoryPage`, `CheckoutPage`)
+- [ ] Reuse login with `StorageState`
 - [ ] API tests
+- [ ] Network mocking for error states
+- [ ] `.runsettings` configuration and cross-browser runs
+- [ ] Traces and screenshots saved on failure
 - [ ] BDD scenarios with Reqnroll
 - [ ] CI with GitHub Actions (and Azure Pipelines)
